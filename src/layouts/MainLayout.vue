@@ -199,7 +199,7 @@
               <div style="margin: 8px">
                 <tm-task-description
                   :task="selectedTask"
-                  :key="selectedTask?.uiKey ? selectedTask.uiKey : 'view0'"
+                  :key="selectedTask?.idTask ?? 'view0'"
                   @task-updated="updateAndShowTask(selectedTask)"
                   @open-task="openSearchResult"
                 />

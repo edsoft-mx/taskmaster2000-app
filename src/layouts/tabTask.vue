@@ -31,9 +31,8 @@ const maximizedTaskRef = ref(null)
 let idBoard = ref(null)
 //let idTask = ref(null)
 let maxiProject = ref(null)
-let maxiEpic = ref(null)
-let maxiParentTask = ref(null)
-let maxiSubTask = ref(null)
+// breadcrumb: every ancestor of the maximized task (any depth) plus the task itself
+let maxiBreadcrumb = ref([])
 let theTask = null
 
 const boardData = reactive({
@@ -108,27 +107,11 @@ async function getData() {
   let parentTasks = await callApi('GET', `user/boards/${idBoard_}/hierarchy/${taskInfo.hierarchy}`)
   parentTasks.splice(parentTasks.length - 1, 1)
   maxiProject.value = boardData.projectsMap.get(taskInfo.idProject).name
-  for (let parent of parentTasks) {
-    console.log(parent.taskType)
-    if (parent.taskType === 'epic') {
-      maxiEpic.value = parent.key
-    }
-    if (parent.taskType === 'task') {
-      maxiParentTask.value = parent.key
-    }
-  }
+  maxiBreadcrumb.value = [...parentTasks, taskInfo].map((t) => ({
+    key: t.key,
+    icon: `img:${t.taskType}.png`,
+  }))
   console.log(taskInfo)
-  switch (taskInfo.taskType) {
-    case 'epic':
-      maxiEpic.value = taskInfo.key
-      break
-    case 'task':
-      maxiParentTask.value = taskInfo.key
-      break
-    case 'subtask':
-      maxiSubTask.value = taskInfo.key
-      break
-  }
   maximizedTaskRef.value = taskInfo
   idBoard.value = idBoard_
   theTask = new BoardTask(taskInfo)
@@ -249,22 +232,34 @@ onUnmounted(() => {
 async function maximizeTask(task) {
   window.electronAPI.openTaskInTab(task.idTask, task.key, idBoard.value)
 }
+
+// handlers used by tmKanban / TMTaskContainer at any nesting level
+provide('boardActions', {
+  select: showTask,
+  maximize: maximizeTask,
+  toggleTask,
+  goToDetail: goToSuperTask,
+  goToParent,
+})
 </script>
 
 <template>
   <div class="maxiTask">
     <tm-task-description
       :task="maximizedTaskRef"
-      :key="maximizedTaskRef?.uiKey ? maximizedTaskRef.uiKey : 'viewMax0'"
+      :key="maximizedTaskRef?.idTask ?? 'viewMax0'"
       @task-updated="updateAndShowTask()"
     >
       <template v-slot:title>
         <h3>
           <q-breadcrumbs>
             <q-breadcrumbs-el :label="maxiProject" icon="work_outline" />
-            <q-breadcrumbs-el :label="maxiEpic" icon="img:epic.png" v-if="maxiEpic" />
-            <q-breadcrumbs-el :label="maxiParentTask" icon="img:task.png" v-if="maxiParentTask" />
-            <q-breadcrumbs-el :label="maxiSubTask" icon="img:subtask.png" v-if="maxiSubTask" />
+            <q-breadcrumbs-el
+              v-for="crumb in maxiBreadcrumb"
+              :key="crumb.key"
+              :label="crumb.key"
+              :icon="crumb.icon"
+            />
           </q-breadcrumbs>
           <div style="margin-top: 12px">
             {{ maximizedTaskRef.title }}
@@ -304,43 +299,26 @@ async function maximizeTask(task) {
             <div class="subtasksContainer">
               <TMKanban
                 id="kanbanTask"
-                :key="maximizedTaskRef.uiKey"
+                :key="maximizedTaskRef.idTask"
                 :idPrefix="`task_${maximizedTaskRef.idTask}`"
                 :id-board="idBoard"
+                :parent="maximizedTaskRef"
                 v-if="maximizedTaskRef.hasSubTasks || maximizedTaskRef.taskType === 'epic'"
                 :tasks="maximizedTaskRef.subTasks"
                 :states="boardData.states"
-                @toggle-detail="toggleTask"
-                @select="showTask"
-                @maximize="maximizeTask"
-                @go-to-detail="goToSuperTask"
               />
 
-              <div
-                v-for="task in maximizedTaskRef.subTasks"
-                :key="task.uiKeyContainer"
-                class="subtasks"
-              >
-                <div v-if="task.expanded && task.hasSubTasks">
-                  <TMTaskContainer
-                    :states="boardData.states"
-                    :task="task"
-                    :tasks="task.subTasks"
-                    :id="`super-task-${task.idTask}`"
-                    :id-board="idBoard"
-                    @go-to-parent="goToParent"
-                    @toggle-detail="toggleTask"
-                    @select="showTask"
-                    @maximize="maximizeTask"
-                  />
+              <template v-for="task in maximizedTaskRef.subTasks" :key="task.idTask">
+                <div v-if="task.expanded && task.subTasks?.length > 0" class="subtasks">
+                  <TMTaskContainer :states="boardData.states" :task="task" :id-board="idBoard" />
                 </div>
-              </div>
+              </template>
             </div>
             <div class="taskView" v-if="selectedTask != null">
               <div class="taskViewScroller">
                 <tm-task-description
                   :task="selectedTask"
-                  :key="selectedTask?.uiKey ? selectedTask.uiKey : 'view0'"
+                  :key="selectedTask?.idTask ?? 'view0'"
                   @task-updated="updateAndShowTask(selectedTask)"
                 />
               </div>

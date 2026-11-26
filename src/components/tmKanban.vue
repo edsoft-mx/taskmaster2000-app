@@ -3,7 +3,7 @@ import TMEpic from 'components/tmEpic.vue'
 import TMTask from 'components/tmTask.vue'
 import { callApi } from 'src/common'
 // import { useUISessionStore } from 'stores/ui_state'
-import { computed, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 
 defineOptions({
   name: 'TMKanban',
@@ -33,7 +33,7 @@ const props = defineProps({
     default: '',
   },
   idBoard: {
-    type: String,
+    type: [String, Number],
     required: true,
   },
   idPrefix: {
@@ -47,21 +47,13 @@ let stateDisplayLimit = ref(new Map())
 let stateTasksLength = ref(new Map())
 let dragInitialState = ''
 
-const events = defineEmits([
-  'select',
-  'maximize',
-  // 'editTask',
-  // 'timerClick',
-  'toggleDetail',
-  'goToDetail',
-  'goToDetailEpic',
-  'toggleEpic',
-  // 'openExternal',
-  'dragStarted',
-  'dragOver',
-  'dragLeave',
-  'drop',
-])
+// board-level handlers (select, maximize, toggleTask, goToDetail, toggleEpic, goToEpicDetail),
+// provided by board.vue / tabTask.vue, so nested kanbans don't need to re-emit events up the tree
+const boardActions = inject('boardActions', {})
+
+function act(name, item) {
+  boardActions[name]?.(item)
+}
 
 // let rootElements = computed(()=>{
 //   let result = props.epics ? props.epics : []
@@ -343,33 +335,33 @@ function showLess(state) {
       <div class="stateTitle">
         {{ state.state }}
         <span
-          ><small>{{ stateTasksLength.get(state) }} </small></span
+          ><small>{{ stateTasksLength.get(state.state) }} </small></span
         >
       </div>
       <div :class="`state_${state.state}`" :id="`container_${state.state.replace(' ', '_')}`">
-        <div v-for="epic in epicsIndexed.get(state.state)" :key="epic.uiKey">
+        <div v-for="epic in epicsIndexed.get(state.state)" :key="epic.idTask">
           <TMEpic
             :id="`epic-card-${epic.idTask}`"
             :epic="epic"
             v-show="epic.displayIndex < stateDisplayLimit.get(state.state) || epic.ghost"
-            @go-to-detail-epic="$emit('go-to-detail-epic', epic)"
-            @toggle-epic="$emit('toggle-epic', epic)"
-            @select="$emit('select', epic)"
+            @go-to-detail-epic="act('goToEpicDetail', epic)"
+            @toggle-epic="act('toggleEpic', epic)"
+            @select="act('select', epic)"
             @dragstart="dragEpic($event, epic)"
-            @dblclick="$emit('maximize', epic)"
+            @dblclick="act('maximize', epic)"
           />
         </div>
-        <div v-for="task in tasksIndexed.get(state.state)" :key="task.uiKey">
+        <div v-for="task in tasksIndexed.get(state.state)" :key="task.idTask">
           <TMTask
             :id="`task-card-${task.idTask}`"
             :task="task"
             v-show="
               task.displayIndex < stateDisplayLimit.get(state.state) || task.ghost || task.justAdded
             "
-            @dblclick="$emit('maximize', task)"
-            @toggle-detail="$emit('toggle-detail', task)"
-            @go-to-detail="$emit('go-to-detail', task)"
-            @select="$emit('select', task)"
+            @dblclick="act('maximize', task)"
+            @toggle-detail="act('toggleTask', task)"
+            @go-to-detail="act('goToDetail', task)"
+            @select="act('select', task)"
             @dragstart="dragTask($event, `task-card-${task.idTask}`, task, parent)"
           />
         </div>

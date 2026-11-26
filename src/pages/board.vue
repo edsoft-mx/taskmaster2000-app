@@ -9,6 +9,7 @@ import {
   defineProps,
   watch,
   inject,
+  provide,
   computed,
   onMounted,
   onUnmounted,
@@ -375,21 +376,25 @@ async function showSearchedTask(idTask, tryNumber = 1) {
     }
   } else {
     console.log('Task is not visible, trying to show it...')
-    if (tryNumber === 1) {
-      if (task.parentTask && !task.parentTask.expanded) {
-        task.parentTask.expanded = true
-        if (task.parentTask.idTask && !task.parentTask.epic.expanded) {
-          task.parentTask.epic.expanded = true
-        }
-      }
-      if (task.idTask && !task.epic.expanded) {
-        task.epic.expanded = true
-      }
+    if (tryNumber === 1 && task != null) {
+      expandAncestors(task)
       await nextTick()
       await showSearchedTask(idTask, 2)
     } else {
       alert('Task is not visible')
     }
+  }
+}
+
+// expands every ancestor of the task (any depth), so its card becomes visible.
+// Walks the reactive tree (boardTasks), not allBoardTaskMap, which holds the raw (non-reactive) objects
+function expandAncestors(task) {
+  let indexes = getPathForTask(1, task.hierarchy, boardTasks.rootTasks)
+  let nodes = boardTasks.rootTasks
+  for (let i = 0; i < indexes.length - 1; i++) {
+    let node = nodes[indexes[i]]
+    node.expanded = true
+    nodes = node.subTasks
   }
 }
 
@@ -492,6 +497,7 @@ async function insertTask(idTask) {
         pointer.subTasks = []
       }
       pointer.subTasks.push(currentValues)
+      pointer.hasSubTasks = true
     }
     allBoardTaskMap.set(idTask, currentValues)
     daysWithActivity.value = activityMap
@@ -980,6 +986,18 @@ onMounted(async () => {
 async function maximizeTask(task) {
   window.electronAPI.openTaskInTab(task.idTask, task.key, props.idBoard)
 }
+
+// handlers used by tmKanban / TMEpicContainer / TMTaskContainer at any nesting level
+provide('boardActions', {
+  select: showTask,
+  maximize: maximizeTask,
+  toggleTask,
+  goToDetail: goToSuperTask,
+  goToParent,
+  toggleEpic,
+  goToEpicDetail,
+  goToEpicParent,
+})
 </script>
 
 <template>
@@ -992,46 +1010,24 @@ async function maximizeTask(task) {
       :epics="epicList"
       :tasks="taskList"
       :states="boardData.states"
-      @go-to-detail="goToSuperTask"
-      @toggle-detail="toggleTask"
-      @go-to-detail-epic="goToEpicDetail"
-      @toggle-epic="toggleEpic"
-      @select="showTask"
-      @maximize="maximizeTask"
     />
-    <div v-for="epic in epicList" :key="epic.uiKey">
-      <div v-if="epic.expanded">
-        <TMEpicContainer
-          :states="boardData.states"
-          :epic="epic"
-          :id="`epic-container-${epic.idTask}`"
-          :tasks="epic.subTasks"
-          :id-board="props.idBoard"
-          @toggle-detail="toggleTask"
-          @go-to-parent-epic="goToEpicParent"
-          @go-to-detail="goToSuperTask"
-          @go-to-parent="goToParent"
-          @toggle-epic="toggleEpic"
-          @select="showTask"
-          @maximize="maximizeTask"
-        />
-      </div>
-    </div>
-    <div v-for="task in taskList" :key="task.uiKeyContainer">
-      <div v-if="task.expanded && task.hasSubTasks">
-        <TMTaskContainer
-          :states="boardData.states"
-          :task="task"
-          :tasks="task.subTasks"
-          :id="`super-task-${task.idTask}`"
-          :id-board="props.idBoard"
-          @go-to-parent="goToParent"
-          @toggle-detail="toggleTask"
-          @select="showTask"
-          @maximize="maximizeTask"
-        />
-      </div>
-    </div>
+    <!-- epics (level 0 only) are shown before tasks -->
+    <template v-for="epic in epicList" :key="epic.idTask">
+      <TMEpicContainer
+        v-if="epic.expanded"
+        :states="boardData.states"
+        :epic="epic"
+        :id-board="props.idBoard"
+      />
+    </template>
+    <template v-for="task in taskList" :key="task.idTask">
+      <TMTaskContainer
+        v-if="task.expanded && task.subTasks?.length > 0"
+        :states="boardData.states"
+        :task="task"
+        :id-board="props.idBoard"
+      />
+    </template>
   </div>
 </template>
 
