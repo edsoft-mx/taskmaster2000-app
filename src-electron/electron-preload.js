@@ -30,6 +30,13 @@
 
 const { contextBridge, ipcRenderer } = require('electron')
 
+// Registers an IPC listener and returns a function that removes it,
+// so components can unsubscribe when they unmount.
+function subscribe(channel, handler) {
+  ipcRenderer.on(channel, handler)
+  return () => ipcRenderer.removeListener(channel, handler)
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   // from renderer, call function in main process
   getCookie: (name) => ipcRenderer.invoke('function:getCookie', name),
@@ -65,16 +72,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   boardTabActivated: (tabId) => ipcRenderer.send('tm2000-board-tab-activated', tabId),
 
   // from main process, call a callback on the renderer
-  onRefresh: (callback) => ipcRenderer.on('updateBoard', () => callback()),
+  onRefresh: (callback) => subscribe('updateBoard', () => callback()),
   onTaskUpdate: (callback) =>
-    ipcRenderer.on('on-task-update', (_event, idTask, idProject, op) =>
+    subscribe('on-task-update', (_event, idTask, idProject, op) =>
       callback(idTask, idProject, op),
     ),
   onEpicUpdate: (callback) =>
-    ipcRenderer.on('on-epic-update', (_event, idEpic, idProject, op) =>
+    subscribe('on-epic-update', (_event, idEpic, idProject, op) =>
       callback(idEpic, idProject, op),
     ),
-  onRefreshTimeline: (callback) => ipcRenderer.on('updateTimeline', () => callback()),
+  onRefreshTimeline: (callback) => subscribe('updateTimeline', () => callback()),
   pomodoroTick: (callback) =>
     ipcRenderer.on('pomodoro-tick', (_event, pomodoroMsg) => callback(pomodoroMsg)),
   pomodoroOptions: (callback) =>

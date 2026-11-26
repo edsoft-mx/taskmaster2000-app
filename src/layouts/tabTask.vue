@@ -17,7 +17,7 @@ import {
   //inject,
   provide,
   //defineProps,
-  // onUnmounted,
+  onUnmounted,
   //  triggerRef,
   // nextTick,
 } from 'vue'
@@ -204,7 +204,7 @@ async function goToParent(task) {
   showTask(task)
 }
 
-window.electronAPI.onRefresh(async () => {
+const offRefresh = window.electronAPI.onRefresh(async () => {
   let scroll = window.scrollY
   console.log(scroll)
   await getData()
@@ -212,7 +212,7 @@ window.electronAPI.onRefresh(async () => {
   console.log(window.scrollY)
 })
 
-window.electronAPI.onTaskUpdate(async (_idTask, _idProject, _op) => {
+const offTaskUpdate = window.electronAPI.onTaskUpdate(async (_idTask, _idProject, _op) => {
   let scroll = window.scrollY
   console.log(scroll)
   await getData()
@@ -239,6 +239,11 @@ window.electronAPI.onTaskUpdate(async (_idTask, _idProject, _op) => {
   // } else {
   //   await updateTask(idTask)
   // }
+})
+
+onUnmounted(() => {
+  offRefresh()
+  offTaskUpdate()
 })
 
 async function maximizeTask(task) {

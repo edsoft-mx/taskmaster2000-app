@@ -15,17 +15,19 @@ import {
   //  triggerRef,
   nextTick,
 } from 'vue'
+import { useQuasar } from 'quasar'
 import { callApi, store_configuration, aLinkInterceptor } from 'src/common'
 import {
-  projectMap,
+  //  projectMap,
   BoardState,
   BoardProject,
   //  BoardEpic,
-  BoardTask,
+//  BoardTask,
   resetData,
-  allTaskMap,
+  buildTaskMap,
+  //allTaskMap,
   //epicMap,
-  taskIndexMap,
+  //taskIndexMap,
 } from 'src/commonObjects'
 import TMKanban from 'components/tmKanban.vue'
 import TMTaskContainer from 'components/tmTaskContainer.vue'
@@ -38,6 +40,12 @@ const props = defineProps({
   //showSearchResult: String,
   executeOp: Object,
 })
+
+const $q = useQuasar()
+
+function notifyTaskOp(message, type = 'info') {
+  $q.notify({ message, type, position: 'bottom-right', timeout: 2500 })
+}
 
 // const uiStore = useUISessionStore()
 // let previousUIStoreState = {
@@ -62,18 +70,21 @@ const headerIconShow = inject('headerIconShow')
 //const clickPomodoroTimer = inject('clickPomodoroTimer')
 const globalSelectedTask = inject('globalSelectedTask')
 const daysWithActivity = inject('daysWithActivity')
-let updatingTaskNumber = 0
+// ids of tasks with an insert/update currently in flight, to ignore duplicate notifications
+const tasksInFlight = new Set()
+let allBoardTaskMap = new Map()
 
 const updater = reactive(new Map([['root', 'root_0']]))
 
 const boardData = reactive({
   name: '',
   states: [],
-  workItems: [],
+  // workItems: [],
   // workItemMapping: new Map(),
   itemHierarchyMapping: new Map(),
   // tasks: [],
   projects: [],
+  taskMap: new Map(),
   //epics: [],
   //  epicTasks: {},
   //  task2domMap: new Map(),
@@ -81,9 +92,16 @@ const boardData = reactive({
   //epicTasksMap: new Map(),
 })
 
+const boardTasks = reactive({
+  rootTasks: [],
+})
+
 let epicList = computed(() => {
   let epics = []
-  for (let item of boardData.workItems) {
+  if (boardTasks == null || boardTasks.rootTasks === null) {
+    return []
+  }
+  for (let item of boardTasks.rootTasks) {
     if (item.taskType === 'epic') {
       epics.push(item)
     }
@@ -93,7 +111,10 @@ let epicList = computed(() => {
 
 let taskList = computed(() => {
   let tasks = []
-  for (let item of boardData.workItems) {
+  if (boardTasks == null || boardTasks.rootTasks === null) {
+    return []
+  }
+  for (let item of boardTasks.rootTasks) {
     if (item.taskType !== 'epic') {
       tasks.push(item)
     }
@@ -132,18 +153,19 @@ function updateActivityDate(map, kind, date) {
   map.set(baseDate, state)
 }
 
-function processSubTasks(workItem) {
-  //, taskList
-  if ('subTasks' in workItem) {
-    for (let item of workItem.subTasks) {
-      let taskObject = new BoardTask(item)
-      allTaskMap.set(item.idTask, taskObject)
-      boardData.itemHierarchyMapping.set(taskObject.hierarchy, taskObject.idTask)
-      //taskList.push(taskObject)
-      processSubTasks(item) //, taskList)
-    }
-  }
-}
+// TODO: 2026-10-18 - probably this must be deleted
+// function processSubTasks(workItem) {
+//   //, taskList
+//   if ('subTasks' in workItem) {
+//     for (let item of workItem.subTasks) {
+//       let taskObject = new BoardTask(item)
+//       allBoardTaskMap.set(item.idTask, taskObject)
+//       boardData.itemHierarchyMapping.set(taskObject.hierarchy, taskObject.idTask)
+//       //taskList.push(taskObject)
+//       processSubTasks(item) //, taskList)
+//     }
+//   }
+// }
 
 async function getData() {
   console.log('(board) get data')
@@ -188,35 +210,38 @@ async function getData() {
   globalSelectedTask.value = null
   // boardData.task2domMap.clear()
   // boardData.epic2domMap.clear()
-  allTaskMap.clear()
-  let boardTasks = await apiCallBoardTasks
-  //let allTasks = []
-  // let filteredEpics = new Map()
-  //if (result.filtered) {
-  // when applying a filter, we're going to hide any epic w/o a filtered task.
-  //console.log('filtered tasks')
+  //allBoardTaskMap.clear()
+  let boardTasksAPI = await apiCallBoardTasks
+  // console.log('API result')
+  // console.log(boardTasksAPI)
+  await window.electronAPI.storeOnGlobalCache(
+    `board-${props.idBoard}`,
+    'tasks',
+    boardTasksAPI.tasks,
+  )
+  boardData.taskMap = buildTaskMap(boardTasksAPI.tasks, null)
+  boardTasks.rootTasks = boardTasksAPI.tasks
+  // console.log('boardTasks:')
+  // console.log(boardTasks.rootTasks)
+
+  allBoardTaskMap.clear()
+  allBoardTaskMap = buildTaskMap(boardTasksAPI.tasks, null)
+  // this was filled on the loop below, now its empty
   let activityMap = new Map()
-  console.log('slow 1')
-  for (let task of boardTasks.tasks) {
-    boardData.itemHierarchyMapping.set(task.hierarchy, task.idTask)
-    let taskObject = new BoardTask(task)
-    //allTasks.push(taskObject)
-    allTaskMap.set(task.idTask, taskObject)
-    processSubTasks(task) //, allTasks)
-    let p = projectMap.get(task.idProject)
-    p.addTask(taskObject)
-  }
-  console.log('slow 2')
-  await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasks', BoardTask.allTasks)
-  await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasksMap', allTaskMap)
+  for (let task of boardTasksAPI.tasks) setTaskData(task, activityMap)
+
+  // await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasks', BoardTask.allTasks)
+  //await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasksMap', allTaskMap)
   await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'projects', projectObjects)
-  console.log('board data stored on global cache')
+  //console.log('board data stored on global cache')
 
   daysWithActivity.value = activityMap
   leftDrawerOpen.value = false
   boardData.states = statesObjects
   boardData.projects = projectObjects
-  boardData.workItems = boardTasks.tasks
+  //console.log('boardData.projects = projectObjects')
+  //console.log(boardData.projects)
+  //boardData.workItems = boardTasks.tasks
   currentBoardId.value = props.idBoard
 }
 
@@ -338,7 +363,8 @@ async function showSearchedTask(idTask, tryNumber = 1) {
     return
   }
   console.log('showSearchedTask')
-  let task = BoardTask.allTasks.find((t) => t.idTask == idTask)
+  let task = allBoardTaskMap.has(idTask) ? allBoardTaskMap.get(idTask) : null
+  //BoardTask.allTasks.find((t) => t.idTask == idTask)
   if (document.getElementById(`task-card-${idTask}`) != null) {
     //task is visible
     setTimeout(`scrollToTask(${idTask})`, 500)
@@ -367,10 +393,11 @@ async function showSearchedTask(idTask, tryNumber = 1) {
   }
 }
 
-function setTaskData(task, activityMap, parentTaskId = null) {
-  let taskObject = new BoardTask(task, parentTaskId)
-  console.log('setTaskData')
-  console.log(taskObject)
+function setTaskData(task, activityMap) {
+  //, parentTaskId = null
+  //let taskObject = new BoardTask(task, parentTaskId)
+  //console.log('setTaskData')
+  //console.log(taskObject)
   if (task.dueDate) {
     // console.log(`Set ${task.key}.dueDate = ${task.dueDate}`)
     updateActivityDate(activityMap, 'due', task.dueDate)
@@ -380,171 +407,244 @@ function setTaskData(task, activityMap, parentTaskId = null) {
     updateActivityDate(activityMap, 'start', task.estimatedStartDate)
   }
   //boardData.task2domMap.set(task.idTask, `task-card-${task.idTask}`)
-  if (task.hasSubTasks) {
+  if (task?.subTasks != null) {
     for (let subTask of task.subTasks) {
-      //boardData.allTasksMap.set(`subtask-card-${task.idTask}-${subTask.idTask}`, subTask)
-      //boardData.task2domMap.set(subTask.idTask, `task-card-${subTask.idTask}`)
-      if (subTask.dueDate) {
-        // console.log(`Set ${subTask.key}.dueDate = ${subTask.dueDate}`)
-        updateActivityDate(activityMap, 'due', subTask.dueDate)
-      }
-      if (subTask.estimatedStartDate) {
-        // console.log(`Set ${subTask.key}.estimatedStartDate = ${subTask.estimatedStartDate}`)
-        updateActivityDate(activityMap, 'start', subTask.estimatedStartDate)
-      }
+      setTaskData(subTask, activityMap)
+      // //boardData.allTasksMap.set(`subtask-card-${task.idTask}-${subTask.idTask}`, subTask)
+      // //boardData.task2domMap.set(subTask.idTask, `task-card-${subTask.idTask}`)
+      // if (subTask.dueDate) {
+      //   // console.log(`Set ${subTask.key}.dueDate = ${subTask.dueDate}`)
+      //   updateActivityDate(activityMap, 'due', subTask.dueDate)
+      // }
+      // if (subTask.estimatedStartDate) {
+      //   // console.log(`Set ${subTask.key}.estimatedStartDate = ${subTask.estimatedStartDate}`)
+      //   updateActivityDate(activityMap, 'start', subTask.estimatedStartDate)
+      // }
     }
   }
-  return taskObject
+  //return taskObject
 }
 
-function getParentIdFromHierarchy(hierarchy) {
-  console.log('getParentIdFromHierarchy')
-  let parentId = null
-  let parts = hierarchy.split('.')
-  if (parts.length <= 1) {
-    return parentId
-  }
-  let count = parts.length - 1
-  let parentPath = ''
-  for (let i = 0; i < count; i++) {
-    if (parentPath !== '') {
-      parentPath += '.'
-    }
-    parentPath += parts[i]
-  }
-  console.log('parentPath', parentPath)
-  if (boardData.itemHierarchyMapping.has(parentPath)) {
-    parentId = boardData.itemHierarchyMapping.get(parentPath)
-  } else {
-    console.log('parentPath not found')
-  }
-  console.log(parentId)
-  return parentId
-}
+// function getParentIdFromHierarchy(hierarchy) {
+//   console.log('getParentIdFromHierarchy')
+//   let parentId = null
+//   let parts = hierarchy.split('.')
+//   if (parts.length <= 1) {
+//     return parentId
+//   }
+//   let count = parts.length - 1
+//   let parentPath = ''
+//   for (let i = 0; i < count; i++) {
+//     if (parentPath !== '') {
+//       parentPath += '.'
+//     }
+//     parentPath += parts[i]
+//   }
+//   console.log('parentPath', parentPath)
+//   if (boardData.itemHierarchyMapping.has(parentPath)) {
+//     parentId = boardData.itemHierarchyMapping.get(parentPath)
+//   } else {
+//     console.log('parentPath not found')
+//   }
+//   console.log(parentId)
+//   return parentId
+// }
 
 async function insertTask(idTask) {
   console.log(`Insert task ${idTask}`)
-  if (updatingTaskNumber === idTask) {
+  if (tasksInFlight.has(idTask)) {
     console.log(`Already updating task with id ${idTask}`)
     return
   }
-  updatingTaskNumber = idTask
-  let existingTask = BoardTask.allTasks.find((t) => t.idTask === idTask)
-  if (existingTask != null) {
+  if (allBoardTaskMap.has(idTask)) {
     console.log('Task already exists')
     return
   }
-  console.log('Insert Task')
-  //let result = true
-  let activityMap = daysWithActivity.value
-  let currentValues = await callApi('GET', `user/boards/${props.idBoard}/tasks/${idTask}`)
-  currentValues.justAdded = true
-  console.log(currentValues)
-  let taskObject = setTaskData(currentValues, activityMap)
-  let parentId = getParentIdFromHierarchy(currentValues.hierarchy)
-  if (
-    currentValues.hierarchy.includes('.') &&
-    // currentValues.hierarchy.startsWith('e') &&
-    currentValues.hierarchy.split('.').length - 1 === 1
-  ) {
-    let epicIdx = boardData.workItems.findIndex((t) => t.idTask == parentId)
-    boardData.workItems[epicIdx].subTasks.push(taskObject)
-    console.log(`inserted new task ${idTask} into epic or root task ${parentId}`)
-  } else if (!currentValues.hierarchy.includes('.')) {
-    console.log(`inserted new root task ${idTask}`)
-    boardData.workItems.push(taskObject)
-  } else if (parentId) {
-    console.log(`inserted new task at third level... ${idTask}`)
-    taskObject.parentTaskId = parentId
-    let parent = allTaskMap.get(parentId)
-    let grandParentId = getParentIdFromHierarchy(parent.hierarchy)
-    console.log(`inserted new sub-task ${idTask} into parent task ${grandParentId}.${parentId}`)
-    let epicIdx = boardData.workItems.findIndex((t) => t.idTask == grandParentId)
-    let taskIdx = boardData.workItems[epicIdx].subTasks.findIndex((t) => t.idTask == parentId)
-    boardData.workItems[epicIdx].subTasks[taskIdx].subTasks.push(taskObject)
+  tasksInFlight.add(idTask)
+  try {
+    console.log('Insert Task')
+    let activityMap = daysWithActivity.value
+    let currentValues = await callApi('GET', `user/boards/${props.idBoard}/tasks/${idTask}`)
+    // re-check: the task may have been added (e.g. by a full refresh) while we awaited the API
+    if (allBoardTaskMap.has(idTask)) {
+      console.log('Task already exists')
+      return
+    }
+    currentValues.justAdded = true
+    console.log(currentValues)
+    setTaskData(currentValues, activityMap)
+    let hparts = currentValues.hierarchy.split('.')
+    let parentHierarchy = hparts.slice(0, hparts.length - 1).join('.')
+    if (parentHierarchy === '') {
+      // root-level task
+      boardTasks.rootTasks.push(currentValues)
+    } else {
+      let indexes = getPathForTask(1, parentHierarchy, boardTasks.rootTasks)
+      let pointer = boardTasks.rootTasks
+      for (let i = 0; i < indexes.length; i++) {
+        if (Array.isArray(pointer)) {
+          pointer = pointer[indexes[i]]
+        } else {
+          pointer = pointer.subTasks[indexes[i]]
+        }
+      }
+      if (pointer?.subTasks == null) {
+        pointer.subTasks = []
+      }
+      pointer.subTasks.push(currentValues)
+    }
+    allBoardTaskMap.set(idTask, currentValues)
+    daysWithActivity.value = activityMap
+  } finally {
+    tasksInFlight.delete(idTask)
   }
-  daysWithActivity.value = activityMap
-  updatingTaskNumber = 0
+
+  // let parentId = getParentIdFromHierarchy(currentValues.hierarchy)
+  // if (
+  //   currentValues.hierarchy.includes('.') &&
+  //   // currentValues.hierarchy.startsWith('e') &&
+  //   currentValues.hierarchy.split('.').length - 1 === 1
+  // ) {
+  //   let epicIdx = boardData.workItems.findIndex((t) => t.idTask == parentId)
+  //   boardData.workItems[epicIdx].subTasks.push(currentValues)
+  //   console.log(`inserted new task ${idTask} into epic or root task ${parentId}`)
+  // } else if (!currentValues.hierarchy.includes('.')) {
+  //   console.log(`inserted new root task ${idTask}`)
+  //   boardData.workItems.push(currentValues)
+  // } else if (parentId) {
+  //   console.log(`inserted new task at third level... ${idTask}`)
+  //   currentValues.parentTaskId = parentId
+  //   let parent = boardData.taskMap.get(parentId)
+  //   let grandParentId = getParentIdFromHierarchy(parent.hierarchy)
+  //   console.log(`inserted new sub-task ${idTask} into parent task ${grandParentId}.${parentId}`)
+  //   let epicIdx = boardData.workItems.findIndex((t) => t.idTask == grandParentId)
+  //   let taskIdx = boardData.workItems[epicIdx].subTasks.findIndex((t) => t.idTask == parentId)
+  //   boardData.workItems[epicIdx].subTasks[taskIdx].subTasks.push(currentValues)
+  // }
   console.log('finish updateTask.insert')
 }
 
-function getWorkItemFromHierarchyParts(hParts, counter) {
-  let slice = hParts.slice(0, counter)
-  let dotPath = slice.join('.')
-  let taskId = boardData.itemHierarchyMapping.get(dotPath)
-  return taskId
+// TODO: probably not needed any longer (2026-10-18)
+// function getWorkItemFromHierarchyParts(hParts, counter) {
+//   let slice = hParts.slice(0, counter)
+//   let dotPath = slice.join('.')
+//   let taskId = boardData.itemHierarchyMapping.get(dotPath)
+//   return taskId
+// }
+
+function getPathForTask(level, hierarchy, nodes) {
+  let partialHierarchy = hierarchy.split('.').slice(0, level).join('.')
+  let result = []
+  for (let i = 0; i < nodes.length; i++) {
+    let task = nodes[i]
+    if (task.hierarchy === partialHierarchy) {
+      result.push(i)
+      if (task.hierarchy === hierarchy) {
+        break
+      }
+      let xtra = getPathForTask(level + 1, hierarchy, task.subTasks)
+      result.push(...xtra)
+      break
+    }
+  }
+  return result
 }
 
 async function updateTask(idTask) {
   if (!idTask) {
     return
   }
-  console.log(`updateTask, prev=${updatingTaskNumber}`)
-  if (updatingTaskNumber === idTask) {
+  if (tasksInFlight.has(idTask)) {
     console.log(`Already updating task with id ${idTask}`)
     return
   }
-  updatingTaskNumber = idTask
-  console.log(`Updating task ${idTask}`)
-  let task = BoardTask.allTasks.find((t) => t.idTask === idTask)
-  console.log(task)
-  let currentValues = await callApi('GET', `user/boards/${props.idBoard}/tasks/${idTask}`)
-  currentValues.justAdded = true
-  // let prevState = task.state
-  task.updateData(currentValues)
-  if (!task.isRoot) {
-    if (task.parentTask == null) {
-      console.log("Fixing a possible error due to a missing parent :'(")
-      let parentId = getParentIdFromHierarchy(task.hierarchy)
-      let parent = allTaskMap.get(parentId)
-      task.parentTask = parent
+  tasksInFlight.add(idTask)
+  let currentValues
+  try {
+    console.log(`Updating task ${idTask}`)
+    currentValues = await callApi('GET', `user/boards/${props.idBoard}/tasks/${idTask}`)
+    currentValues.justAdded = true
+    console.log(currentValues)
+    let indexes = getPathForTask(1, currentValues.hierarchy, boardTasks.rootTasks)
+    if (indexes.length === 0) {
+      console.log(`Task ${idTask} not found on this board, skipping update`)
+      return
     }
+    let pointer = boardTasks.rootTasks
+    for (let i = 0; i < indexes.length - 1; i++) {
+      if (Array.isArray(pointer)) {
+        pointer = pointer[indexes[i]]
+      } else {
+        pointer = pointer.subTasks[indexes[i]]
+      }
+    }
+    if (Array.isArray(pointer)) {
+      pointer[indexes[indexes.length - 1]] = currentValues
+    } else {
+      pointer.subTasks[indexes[indexes.length - 1]] = currentValues
+    }
+    allBoardTaskMap.set(idTask, currentValues)
+  } finally {
+    tasksInFlight.delete(idTask)
   }
-  let hierarchyParts = task.hierarchy.split('.')
-  let level0Idx
-  let level1Idx
-  let idx, id0, id1, id2
+  //let task = BoardTask.allTasks.find((t) => t.idTask === idTask)
+  //console.log('updated task:')
+  //console.log(pointer[indexes.length - 1])
+  // let prevState = task.state
 
-  switch (hierarchyParts.length) {
-    case 1:
-      // root task
-      console.log('This is a root task')
-      boardData.workItems = BoardTask.rootTasks.slice()
-      await nextTick()
-      break
-    case 2:
-      id0 = getWorkItemFromHierarchyParts(hierarchyParts, 1)
-      id1 = getWorkItemFromHierarchyParts(hierarchyParts, 2)
-      level0Idx = boardData.workItems.findIndex((t) => t.idTask === id0)
-      idx = boardData.workItems[level0Idx].subTasks.findIndex((t) => t.idTask === id1)
-      console.log(`${level0Idx}-${idx}`)
-      boardData.workItems[level0Idx].subTasks.splice(idx, 1, { ...task, state: task.state })
-      console.log(`Updating task @ index ${level0Idx}`)
-      await nextTick()
-      break
-    default:
-      id0 = getWorkItemFromHierarchyParts(hierarchyParts, 1)
-      id1 = getWorkItemFromHierarchyParts(hierarchyParts, 2)
-      id2 = getWorkItemFromHierarchyParts(hierarchyParts, 3)
-      level0Idx = boardData.workItems.findIndex((t) => t.idTask === id0)
-      level1Idx = boardData.workItems[level0Idx].subTasks.findIndex((t) => t.idTask === id1)
-      idx = boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.findIndex(
-        (t) => t.idTask === id2,
-      )
-      boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.splice(idx, 1, {
-        ...task,
-        state: task.state,
-      })
-      break
-  }
+  // task.updateData(currentValues)
+  // if (!task.isRoot) {
+  //   if (task.parentTask == null) {
+  //     console.log("Fixing a possible error due to a missing parent :'(")
+  //     let parentId = getParentIdFromHierarchy(task.hierarchy)
+  //     let parent = allTaskMap.get(parentId)
+  //     task.parentTask = parent
+  //   }
+  // }
+  // let hierarchyParts = task.hierarchy.split('.')
+  // let level0Idx
+  // let level1Idx
+  // let idx, id0, id1, id2
+  //
+  // switch (hierarchyParts.length) {
+  //   case 1:
+  //     // root task
+  //     console.log('This is a root task')
+  //     boardData.workItems = BoardTask.rootTasks.slice()
+  //     await nextTick()
+  //     break
+  //   case 2:
+  //     id0 = getWorkItemFromHierarchyParts(hierarchyParts, 1)
+  //     id1 = getWorkItemFromHierarchyParts(hierarchyParts, 2)
+  //     level0Idx = boardData.workItems.findIndex((t) => t.idTask === id0)
+  //     idx = boardData.workItems[level0Idx].subTasks.findIndex((t) => t.idTask === id1)
+  //     console.log(`${level0Idx}-${idx}`)
+  //     boardData.workItems[level0Idx].subTasks.splice(idx, 1, { ...task, state: task.state })
+  //     console.log(`Updating task @ index ${level0Idx}`)
+  //     await nextTick()
+  //     break
+  //   default:
+  //     id0 = getWorkItemFromHierarchyParts(hierarchyParts, 1)
+  //     id1 = getWorkItemFromHierarchyParts(hierarchyParts, 2)
+  //     id2 = getWorkItemFromHierarchyParts(hierarchyParts, 3)
+  //     level0Idx = boardData.workItems.findIndex((t) => t.idTask === id0)
+  //     level1Idx = boardData.workItems[level0Idx].subTasks.findIndex((t) => t.idTask === id1)
+  //     idx = boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.findIndex(
+  //       (t) => t.idTask === id2,
+  //     )
+  //     boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.splice(idx, 1, {
+  //       ...task,
+  //       state: task.state,
+  //     })
+  //     break
+  // }
 
-  if (task.idTask === selectedTask.value?.idTask) {
+  if (currentValues.idTask === selectedTask.value?.idTask) {
     selectedTask.value = null
     globalSelectedTask.value = null
     await nextTick()
-    showTask(task)
+    showTask(currentValues)
   }
-  updatingTaskNumber = 0
   console.log('finish updateTask.update')
 }
 
@@ -553,47 +653,75 @@ async function removeTask(idTask) {
   if (!idTask) {
     return
   }
-  let task = BoardTask.allTasks.find((t) => t.idTask === idTask)
-  console.log(task)
-  if (task == null) {
+  if (!allBoardTaskMap.has(idTask)) {
     return
   }
-  let hierarchyParts = task.hierarchy.split('.')
-  let level0Idx
-  let level1Idx
-  let idx
-  switch (hierarchyParts.length) {
-    case 1:
-      // root task
-      console.log('This is a root task')
-      idx = boardData.workItems.findIndex((t) => t.idTask == task.idTask)
-      boardData.workItems.splice(idx, 1)
-      idx = BoardTask.rootTasks.findIndex((t) => t.idTask === idTask)
-      BoardTask.rootTasks.splice(idx, 1)
-      break
-    case 2:
-      level0Idx = boardData.workItems.findIndex((t) => t.idTask == task.parentTask.idTask)
-      idx = boardData.workItems[level0Idx].subTasks.findIndex((t) => t.idTask == idTask)
-      boardData.workItems[level0Idx].subTasks.splice(idx, 1)
-      break
-    default:
-      level0Idx = boardData.workItems.findIndex(
-        (t) => t.idTask == task.parentTask.parentTask.idTask,
-      )
-      level1Idx = boardData.workItems[level0Idx].subTasks.findIndex(
-        (t) => t.idTask == task.parentTask.idTask,
-      )
-      idx = boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.findIndex(
-        (t) => t.idTask == task.idTask,
-      )
-      boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.splice(idx, 1)
-      break
+  let task = allBoardTaskMap.get(idTask)
+
+  // let hparts = task.hierarchy.split('.')
+  // let parentHierarchy = hparts.slice(0, hparts.length - 1).join('.')
+  let indexes = getPathForTask(1, task.hierarchy, boardTasks.rootTasks)
+  allBoardTaskMap.delete(idTask)
+  if (indexes.length === 0) {
+    return
   }
-  idx = BoardTask.allTasks.findIndex((t) => t.idTask === idTask)
-  BoardTask.allTasks.splice(idx, 1)
-  if (taskIndexMap.has(idTask)) {
-    taskIndexMap.delete(idTask)
+  // walk down to the task's parent (stop one level before the task itself)
+  let pointer = boardTasks.rootTasks
+  for (let i = 0; i < indexes.length - 1; i++) {
+    if (Array.isArray(pointer)) {
+      pointer = pointer[indexes[i]]
+    } else {
+      pointer = pointer.subTasks[indexes[i]]
+    }
   }
+  if (Array.isArray(pointer)) {
+    pointer.splice(indexes[indexes.length - 1], 1)
+  } else {
+    pointer.subTasks?.splice(indexes[indexes.length - 1], 1)
+  }
+
+  // let task = BoardTask.allTasks.find((t) => t.idTask === idTask)
+  // console.log(task)
+  // if (task == null) {
+  //   return
+  // }
+
+  // let hierarchyParts = task.hierarchy.split('.')
+  // let level0Idx
+  // let level1Idx
+  // let idx
+  // switch (hierarchyParts.length) {
+  //   case 1:
+  //     // root task
+  //     console.log('This is a root task')
+  //     idx = boardData.workItems.findIndex((t) => t.idTask == task.idTask)
+  //     boardData.workItems.splice(idx, 1)
+  //     idx = BoardTask.rootTasks.findIndex((t) => t.idTask === idTask)
+  //     BoardTask.rootTasks.splice(idx, 1)
+  //     break
+  //   case 2:
+  //     level0Idx = boardData.workItems.findIndex((t) => t.idTask == task.parentTask.idTask)
+  //     idx = boardData.workItems[level0Idx].subTasks.findIndex((t) => t.idTask == idTask)
+  //     boardData.workItems[level0Idx].subTasks.splice(idx, 1)
+  //     break
+  //   default:
+  //     level0Idx = boardData.workItems.findIndex(
+  //       (t) => t.idTask == task.parentTask.parentTask.idTask,
+  //     )
+  //     level1Idx = boardData.workItems[level0Idx].subTasks.findIndex(
+  //       (t) => t.idTask == task.parentTask.idTask,
+  //     )
+  //     idx = boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.findIndex(
+  //       (t) => t.idTask == task.idTask,
+  //     )
+  //     boardData.workItems[level0Idx].subTasks[level1Idx].subTasks.splice(idx, 1)
+  //     break
+  // }
+  // idx = BoardTask.allTasks.findIndex((t) => t.idTask === idTask)
+  // BoardTask.allTasks.splice(idx, 1)
+  // if (boardData.taskMap.has(idTask)) {
+  //   boardData.taskMap.delete(idTask)
+  // }
 
   //   if (task.hierarchy.includes('.') && !task.hierarchy.startsWith('e')) {
   //     console.log('This is a subtask, parent is a root task.')
@@ -748,7 +876,7 @@ async function goToEpicParent(epic) {
   setTimeout(`scrollToEpic(${epic.idTask}, true)`, 500)
 }
 
-window.electronAPI.onRefresh(async () => {
+const offRefresh = window.electronAPI.onRefresh(async () => {
   let scroll = window.scrollY
   console.log(scroll)
   await getData()
@@ -756,7 +884,7 @@ window.electronAPI.onRefresh(async () => {
   console.log(window.scrollY)
 })
 
-window.electronAPI.onTaskUpdate(async (idTask, idProject, op) => {
+const offTaskUpdate = window.electronAPI.onTaskUpdate(async (idTask, idProject, op) => {
   console.log(`got signal of an updated/inserted/moved task: ${idTask}`)
   if (idProject > 0) {
     let pIdx = boardData.projects.findIndex((p) => p.idProject === idProject)
@@ -767,15 +895,19 @@ window.electronAPI.onTaskUpdate(async (idTask, idProject, op) => {
   }
   if (op === 'INSERT') {
     await insertTask(idTask)
+    notifyTaskOp(`Inserted task #${idTask}`, 'positive')
   } else if (op === 'DELETE') {
     console.log('Not implemented yet')
+    notifyTaskOp(`Deleted task #${idTask}`, 'warning')
   } else if (op === 'MOVE') {
     console.log('Moving...')
     await removeTask(idTask)
     console.log('Removed...')
     await insertTask(idTask)
+    notifyTaskOp(`Moved task #${idTask}`)
   } else {
     await updateTask(idTask)
+    notifyTaskOp(`Updated task #${idTask}`)
   }
 })
 
@@ -815,6 +947,8 @@ window.electronAPI.onTaskUpdate(async (idTask, idProject, op) => {
 
 onUnmounted(async () => {
   console.log('board.unmounted')
+  offRefresh()
+  offTaskUpdate()
 })
 
 onMounted(async () => {

@@ -1,7 +1,7 @@
 <script setup>
 import TMKanban from 'components/tmKanban.vue'
 import { ref, defineProps, inject } from 'vue'
-import { allTaskMap } from 'src/commonObjects.js'
+import { BoardTask } from 'src/commonObjects.js'
 import TMMarkdown from 'components/tmMarkdown.vue'
 
 defineOptions({
@@ -38,7 +38,7 @@ async function toggleSuperTaskInfo() {
 }
 
 function editTask() {
-  let theTask = allTaskMap.get(props.task.idTask)
+  let theTask = new BoardTask(props.task)
   theTask.editTask()
 }
 

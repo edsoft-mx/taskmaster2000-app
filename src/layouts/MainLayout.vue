@@ -548,7 +548,7 @@ div.queueDragOverContainer {
 </style>
 
 <script setup>
-import { ref, provide, watch, onBeforeMount, onMounted, computed, nextTick } from 'vue'
+import { ref, provide, watch, onBeforeMount, onMounted, onUnmounted, computed, nextTick } from 'vue'
 import { callApi, callApiLogin, store_configuration } from 'src/common'
 //import { useSessionStore } from 'stores/user_session';
 // import { useUISessionStore } from 'stores/ui_state';
@@ -558,10 +558,7 @@ import TmTaskDescription from 'components/tmTaskDescription.vue'
 const router = useRouter()
 //const store = useSessionStore()
 //const uiStore = useUISessionStore()
-import {
-  //BoardTask,
-  allTaskMap,
-} from 'src/commonObjects'
+import { buildTaskMap } from 'src/commonObjects'
 import TMTimeLine from 'components/tmTimeline.vue'
 defineOptions({
   name: 'MainLayout',
@@ -827,7 +824,8 @@ async function readTaskQueue(board) {
     taskQueue.value = boardQueue
     return
   }
-  let boardTaskMap = await window.electronAPI.getFromGlobalCache(`board-${board}`, 'tasksMap')
+  let boardTasks = await window.electronAPI.getFromGlobalCache(`board-${board}`, 'tasks')
+  let boardTaskMap = buildTaskMap(boardTasks, null)
   // console.log(boardTaskMap)
   for (let element of queue.queue) {
     if (!boardTaskMap.has(element)) {
@@ -952,14 +950,16 @@ function saveQueue() {
   callApi('POST', `user/boards/${currentBoard.value}/queue`, { queue: ids })
 }
 
-function dropTaskonQueue(event) {
+async function dropTaskonQueue(event) {
   if (event.preventDefault) {
     event.preventDefault()
   }
   let data = JSON.parse(event.dataTransfer.getData('text/tm2000task'))
   console.log('Dropped on queue')
   console.log(data)
-  let theTask = allTaskMap.get(data.id)
+  let boardTasks = await window.electronAPI.getFromGlobalCache(`board-${currentBoard.value}`, 'tasks')
+  let boardTaskMap = buildTaskMap(boardTasks, null)
+  let theTask = boardTaskMap.get(data.id)
   console.log(theTask)
   let element = taskQueue.value.find((task) => task.idTask === theTask.idTask)
   if (element == null) {
@@ -1036,7 +1036,7 @@ function onQueueTaskSelected(task) {
   }
 }
 
-window.electronAPI.onTaskUpdate(async (idTask) => {
+const offTaskUpdate = window.electronAPI.onTaskUpdate(async (idTask) => {
   console.log(`got signal of an updated task: ${idTask}`)
   //let updated=false
   for (let task of taskQueue.value) {
@@ -1049,6 +1049,8 @@ window.electronAPI.onTaskUpdate(async (idTask) => {
   }
   await readTaskQueue(currentBoard.value)
 })
+
+onUnmounted(() => offTaskUpdate())
 
 window.electronAPI.setBoardTab(async (idTab) => {
   console.log(`got signal to set the right tab to: ${idTab}`)
