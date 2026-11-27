@@ -4,8 +4,8 @@ let allStates = []
 let projectMap = new Map()
 let epicMap = new Map()
 //let taskMap = new Map()
-let allTaskMap = new Map()
-let taskIndexMap = new Map()
+// let allTaskMap = new Map()
+// let taskIndexMap = new Map()
 
 
 function getRandomAlphanumeric() {
@@ -90,8 +90,8 @@ class BoardEpic{
 }
 
 class BoardTask {
-  static allTasks = []
-  static rootTasks = []
+  // static allTasks = []
+  // static rootTasks = []
 
   constructor(task, parentTaskId=null) {
     this.setMainValues(task)
@@ -103,15 +103,15 @@ class BoardTask {
     this.uiKey = `task-${this.idTask}`
     //this.epic = null
     this.parentTask = null
-    allTaskMap.set(this.idTask, this)
-    if (!taskIndexMap.has(this.idTask)){
-      BoardTask.allTasks.push(this)
-      taskIndexMap.set(this.idTask, BoardTask.allTasks.length-1)
-    }
-    else{
-      let idx = taskIndexMap.get(this.idTask)
-      BoardTask.allTasks[idx] = this
-    }
+    // allTaskMap.set(this.idTask, this)
+    // if (!taskIndexMap.has(this.idTask)){
+    //   BoardTask.allTasks.push(this)
+    //   taskIndexMap.set(this.idTask, BoardTask.allTasks.length-1)
+    // }
+    // else{
+    //   let idx = taskIndexMap.get(this.idTask)
+    //   BoardTask.allTasks[idx] = this
+    // }
     if (this.hasSubTasks) {
       for (let subtask of task.subTasks) {
         let subTaskObject = new BoardTask(subtask, this.idTask)
@@ -332,14 +332,31 @@ class BoardTask {
 //   }
  }
 
+function buildTaskMap(tasks, partial) {
+  let map
+  if (partial == null) {
+    map = new Map()
+  } else {
+    map = partial
+  }
+  for (let task of tasks) {
+    map.set(task.idTask, task)
+    if (task?.subTasks != null) {
+      let subtasks = task.subTasks
+      buildTaskMap(subtasks, map)
+    }
+  }
+  return map
+}
+
 function resetData(){
   allStates = []
   //stateMap.clear()
   projectMap.clear()
   epicMap.clear()
   //taskMap.clear()
-  allTaskMap.clear()
-  taskIndexMap.clear()
+  // allTaskMap.clear()
+  // taskIndexMap.clear()
   BoardEpic.allEpics = []
   BoardTask.allTasks = []
   BoardTask.rootTasks = []
@@ -347,8 +364,8 @@ function resetData(){
 
 export {
   allStates,
-  allTaskMap,
-  taskIndexMap,
+//  allTaskMap,
+//  taskIndexMap,
   projectMap,
   epicMap,
   BoardState,
@@ -356,5 +373,6 @@ export {
   BoardEpic,
   BoardTask,
   resetData,
+  buildTaskMap,
 }
 //stateMap,

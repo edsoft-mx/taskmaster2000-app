@@ -1,6 +1,8 @@
 <script setup>
+// Epics only exist at level 0: this container is rendered by the board for root epics only.
+// Its children are rendered with the (recursive) TMTaskContainer.
 import TMKanban from 'components/tmKanban.vue'
-import { ref, defineProps, inject } from 'vue'
+import { ref, inject } from 'vue'
 import TMTaskContainer from 'components/tmTaskContainer.vue'
 import TMMarkdown from 'components/tmMarkdown.vue'
 
@@ -17,40 +19,27 @@ const props = defineProps({
     type: Object,
     required: true,
   },
-  tasks: {
-    type: Array,
-    required: true,
-  },
   idBoard: {
-    type: String,
+    type: [String, Number],
     required: true,
   },
 })
 
-const events = defineEmits([
-  'select',
-  'toggleDetail',
-  'dragStarted',
-  'dragOver',
-  'dragLeave',
-  'drop',
-  'maximize',
-  'goToDetail',
-  'goToDetailEpic',
-  'goToParent',
-  'goToParentEpic',
-])
 const globalSelectedTask = inject('globalSelectedTask')
+// board-level handlers (select, toggleEpic, goToEpicParent, ...), provided by board.vue
+const boardActions = inject('boardActions', {})
 
 let showDetails = ref(false)
 
-async function toggleSuperTaskInfo() {
+function act(name, item) {
+  boardActions[name]?.(item)
+}
+
+function toggleSuperTaskInfo() {
   showDetails.value = !showDetails.value
-  //showTask(task)
 }
 
 function editTask() {
-  //window.electronAPI.openEpicPage(`board/${props.epic.idBoard}/epic/${props.epic.idEpic}`, null)
   const params = new URLSearchParams({
     idBoard: props.epic.idBoard,
     hierarchy: props.epic.hierarchy,
@@ -73,20 +62,28 @@ function getClasses() {
   }
   return result
 }
+
+function isExpandable(child) {
+  return child.expanded && child.subTasks?.length > 0
+}
 </script>
 
 <template>
-  <div :class="getClasses()" :style="`border: solid 4px ${epic.color}`">
+  <div
+    :class="getClasses()"
+    :style="`border: solid 4px ${epic.color}`"
+    :id="`epic-container-${epic.idTask}`"
+  >
     <img src="epic.png" style="width: 16px; height: 16px; vertical-align: middle" />&nbsp;
     <button
-      @click="$emit('go-to-parent-epic', epic)"
+      @click="act('goToEpicParent', epic)"
       title="Go to Parent Task"
       class="buttonTaskAction2"
     >
       <span class="material-icons-outlined material-icons">zoom_out</span>
     </button>
     <button
-      @click="$emit('toggle-epic', epic)"
+      @click="act('toggleEpic', epic)"
       :title="epic.expanded ? 'Hide Tasks' : 'Show Tasks'"
       class="buttonTaskAction2"
     >
@@ -97,7 +94,7 @@ function getClasses() {
     <b>{{ epic.key }}</b> - {{ epic.title }} <span class="state">{{ epic.state }}</span>
     &nbsp;
     <button
-      @click="$emit('select', epic);toggleSuperTaskInfo()"
+      @click="act('select', epic); toggleSuperTaskInfo()"
       title="Show description"
       class="buttonTaskAction2"
       style="position: relative"
@@ -114,64 +111,21 @@ function getClasses() {
       <span class="material-icons-outlined material-icons">edit</span>
     </button>
     <div v-if="showDetails" class="summary">
-      <TMMarkdown :markdown="epicDetail()"  />
+      <TMMarkdown :markdown="epicDetail()" />
     </div>
 
     <TMKanban
       :parent="epic"
-      :tasks="tasks"
+      :tasks="epic.subTasks"
       :states="states"
       :id-board="idBoard"
-      @toggle-detail="
-        (element) => {
-          $emit('toggle-detail', element)
-        }
-      "
-      @go-to-detail="
-        (element) => {
-          $emit('go-to-detail', element)
-        }
-      "
-      @go-to-detail-epic="
-        (element) => {
-          $emit('go-to-detail-epic', element)
-        }
-      "
-      @select="
-        (subTask) => {
-          $emit('select', subTask)
-        }
-      "
-      @maximize="(t) => $emit('maximize', t)"
       :idPrefix="`epic_${epic.idTask}`"
     />
-    <div v-for="task in tasks" :key="task.uiKeyContainer" style="margin-left: 32px">
-      <div v-if="task.expanded && task.hasSubTasks">
-        <TMTaskContainer
-          :states="states"
-          :task="task"
-          :tasks="task.subTasks"
-          :id-board="idBoard"
-          :id="`super-task-${task.idTask}`"
-          @go-to-parent="
-            (element) => {
-              $emit('go-to-parent', element)
-            }
-          "
-          @toggle-detail="
-            (element) => {
-              $emit('toggle-detail', element)
-            }
-          "
-          @select="
-            (subTask) => {
-              $emit('select', subTask)
-            }
-          "
-          @maximize="(t) => $emit('maximize', t)"
-        />
+    <template v-for="task in epic.subTasks" :key="task.idTask">
+      <div v-if="isExpandable(task)" style="margin-left: 32px">
+        <TMTaskContainer :states="states" :task="task" :id-board="idBoard" />
       </div>
-    </div>
+    </template>
   </div>
 </template>
 

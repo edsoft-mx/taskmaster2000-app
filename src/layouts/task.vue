@@ -2,7 +2,7 @@
 defineOptions({
   name: 'tm-task',
 })
-import { ref, reactive, defineProps, computed, onMounted } from 'vue'
+import { ref, reactive, defineProps, computed, onMounted, nextTick, watch } from 'vue'
 import { callApi, store_configuration } from 'src/common'
 
 const props = defineProps({
@@ -13,6 +13,14 @@ const props = defineProps({
   // idEpic: Number,
   //initialState: String,
 })
+
+const dialogSearchForTask = ref(false)
+const refDescription = ref(null)
+const refNotes = ref(null)
+const refSelected = ref(null)
+const wikiNote = ref('')
+const recentTasks = ref([])
+//const selectedTask = ref([])
 
 const isNewTask = computed(() => {
   let parts = props.hierarchy ? props.hierarchy.split('.') : ['0']
@@ -179,9 +187,8 @@ async function getData() {
     // console.log(currentValues)
     // console.log("formData.parentTasks")
     // console.log(formData.parentTasks)
-  }
-  else {
-    formData.parentTasks=null
+  } else {
+    formData.parentTasks = null
   }
 
   if (hierarchyCounter.value > 1) {
@@ -224,7 +231,7 @@ async function getData() {
     formData.taskType = taskTypes.find((tt) => tt.value === defaultKind)
     //console.log(formData.taskType)
     formData.project = boardProjects.value[0]
-    if (!isSubTask.value) {
+    if (!isSubTask.value && !parentIsEpic.value) {
       title = 'New Work Item'
     } else {
       let parent = formData.parentTasks[formData.parentTasks.length - 1]
@@ -263,7 +270,28 @@ async function getData() {
         : `Edit ${parent.key}'s subtask ${formData.key}`
   }
   document.title = title
+  await loadWikiTasks()
 }
+
+let wikiTasksRequestId = 0
+
+async function loadWikiTasks() {
+  if (!formData.project?.value) return
+  const requestId = ++wikiTasksRequestId
+  const text = (wikiNote.value || '').trim()
+  const url = text
+    ? `user/tasks/search_like?id_project=${formData.project.value}&text=${encodeURIComponent(text)}`
+    : `user/tasks/recent_of_project/${formData.project.value}`
+  const tasksData = await callApi('GET', url)
+  // ignore responses that arrive after a newer request was fired
+  if (requestId !== wikiTasksRequestId) return
+  recentTasks.value = (tasksData || []).map((task) => ({
+    key: task.key,
+    title: task.title,
+  }))
+}
+
+watch(wikiNote, loadWikiTasks)
 
 function addSubtaskEditor() {
   formData.inEdition = true
@@ -449,6 +477,53 @@ onMounted(async () => {
   }
   await getData()
 })
+
+function checkWikiLinkTrigger(el) {
+  //console.log('checkWikiLinkTrigger')
+  const caret = el.selectionStart
+  const before = el.value.slice(0, caret)
+  const m = before.match(/\[\[([^\]\n]*)$/)
+  if (!m) {
+    dialogSearchForTask.value = false
+    //console.log('nada')
+    return
+  }
+  //console.log('yep')
+  refSelected.value = el
+  dialogSearchForTask.value = true
+}
+
+function insertWikiLink(task) {
+  const el = refSelected.value
+  dialogSearchForTask.value = false
+  if (!el) return
+  const caret = el.selectionStart
+  const before = el.value.slice(0, caret)
+  const after = el.value.slice(caret)
+  // drop whatever was typed after the opening "[[" and replace it with the link
+  const start = before.lastIndexOf('[[') + 2
+  const link = `${task.key} | ${task.title}]]`
+  el.value = before.slice(0, start) + link + after
+  const pos = start + link.length
+  el.setSelectionRange(pos, pos)
+  // notify q-input so v-model picks up the change
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  nextTick(() => {
+    el.focus()
+    el.setSelectionRange(pos, pos)
+  })
+  refSelected.value = null
+}
+
+async function onDescriptionInput() {
+  const el = refDescription.value.getNativeElement()
+  checkWikiLinkTrigger(el)
+}
+
+async function onNotesInput() {
+  const el = refNotes.value.getNativeElement()
+  checkWikiLinkTrigger(el)
+}
 </script>
 
 <template>
@@ -469,8 +544,20 @@ onMounted(async () => {
             </div>
           </div>
           <q-input v-model="formData.title" label="Title" type="textarea" autogrow />
-          <q-input v-model="formData.description" label="Description" type="textarea" />
-          <q-input v-model="formData.notes" label="Notes" type="textarea" />
+          <q-input
+            ref="refDescription"
+            v-model="formData.description"
+            label="Description"
+            type="textarea"
+            @update:model-value="onDescriptionInput"
+          />
+          <q-input
+            ref="refNotes"
+            v-model="formData.notes"
+            label="Notes"
+            type="textarea"
+            @update:model-value="onNotesInput"
+          />
           <div style="display: flex">
             <div style="width: 33%; padding-right: 16px">
               <q-select
@@ -665,6 +752,35 @@ onMounted(async () => {
         </q-card-actions>
       </q-card>
     </q-form>
+
+    <q-dialog v-model="dialogSearchForTask">
+      <q-card>
+        <q-bar>
+          <div>Insert Wikilink</div>
+        </q-bar>
+        <q-card-section>
+          <q-input
+            v-model="wikiNote"
+            debounce="300"
+            autofocus
+            label="Search for Tasks (empty to get recent)"
+          ></q-input>
+        </q-card-section>
+        <q-card-section>
+          <q-list bordered>
+            <q-item
+              clickable
+              v-ripple
+              v-for="task in recentTasks"
+              :key="task.key"
+              @click="insertWikiLink(task)"
+            >
+              <q-item-section>{{ task.key }} | {{ task.title }} </q-item-section>
+            </q-item>
+          </q-list>
+        </q-card-section>
+      </q-card>
+    </q-dialog>
   </div>
 </template>
 

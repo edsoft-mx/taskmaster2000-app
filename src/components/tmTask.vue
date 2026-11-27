@@ -3,7 +3,7 @@ defineOptions({
   name: 'TMTask',
 })
 
-import { allTaskMap } from 'src/commonObjects'
+import { BoardTask } from 'src/commonObjects'
 
 const props = defineProps({
   task: {
@@ -29,12 +29,14 @@ function getTaskMouseOutStyle() {
 }
 
 async function timerClick() {
-  let theTask = allTaskMap.get(props.task.idTask)
+  //let theTask = allTaskMap.get(props.task.idTask)
+  let theTask = new BoardTask(props.task)
   await theTask.timerClick()
 }
 
 function editTask() {
-  let theTask = allTaskMap.get(props.task.idTask)
+  let theTask = new BoardTask(props.task)
+  //  allTaskMap.get(props.task.idTask)
   theTask.editTask()
 }
 
@@ -64,9 +66,9 @@ function taskClasses() {
     <span style="padding-right: 8px">
       {{ task.title }}
     </span>
-    <div v-if="task.isExternal" style="position: absolute; right: 4px; top: 4px;" >
-      <small v-if="task.externalStatus" > ({{ task.externalStatus }})</small>
-      <img  :src="task.icon" style="width: 16px; height: 16px;" />
+    <div v-if="task.isExternal" style="position: absolute; right: 4px; top: 4px">
+      <small v-if="task.externalStatus"> ({{ task.externalStatus }})</small>
+      <img :src="task.icon" style="width: 16px; height: 16px" />
     </div>
     <img
       :src="`${task.taskType}.png`"
