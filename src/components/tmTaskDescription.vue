@@ -41,7 +41,7 @@ const getTaskNotes = computed(() => {
 })
 
 async function checkExternalNotes() {
-  if (!props.task.notes || !props.task.notes){
+  if (!props.task.notes || !props.task.notes) {
     console.log('No data while checking external notes')
     return
   }
@@ -111,12 +111,16 @@ const timeSpent = computed(() => {
 })
 
 const stateAndPriority = computed(() => {
-  return `State: \` ${props.task.state} \`
+  return `State: \` ${props.task.state} \` \n
   Priority: ![alt-priority](${props.task.priority}.svg){.icon} ${props.task.priority}`
 })
 
 const pendingSubtasks = computed(() => {
-  return props.task.subTasks.filter((st) => !st.endState)
+  let subtasks = props.task?.subTasks
+  if (subtasks != null && subtasks.length > 0) {
+    return subtasks.filter((st) => !st.endState)
+  }
+  return []
 })
 
 const pendingTasks = computed(() => {
@@ -213,7 +217,7 @@ watch(
 watch(
   () => taskChecklists,
   async (newVal) => {
-    if (newVal==null || props.task==null || newVal.length === 0 ){
+    if (newVal == null || props.task == null || newVal.length === 0) {
       return
     }
     if (!props?.task?.idBoard || !props?.task?.xtraData) {
@@ -223,9 +227,9 @@ watch(
       idBoard: props.task.idBoard,
       xtraData: props.task.xtraData,
     }
-    await callApi("POST", `user/tasks/${props.task.idTask}`, data)
+    await callApi('POST', `user/tasks/${props.task.idTask}`, data)
   },
-  {deep: true}
+  { deep: true },
 )
 
 function getJiraLink(selfLink) {
@@ -322,7 +326,7 @@ function getJiraLink(selfLink) {
       </div>
     </div>
     <slot name="subtasks">
-      <div v-if="task.isRoot && task.hasSubTasks && pendingSubtasks.length > 0">
+      <div v-if="pendingSubtasks.length > 0">
         <h4>Pending SubTasks</h4>
         <q-list bordered>
           <q-item

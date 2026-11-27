@@ -231,7 +231,7 @@ async function getData() {
     formData.taskType = taskTypes.find((tt) => tt.value === defaultKind)
     //console.log(formData.taskType)
     formData.project = boardProjects.value[0]
-    if (!isSubTask.value) {
+    if (!isSubTask.value && !parentIsEpic.value) {
       title = 'New Work Item'
     } else {
       let parent = formData.parentTasks[formData.parentTasks.length - 1]

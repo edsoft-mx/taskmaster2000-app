@@ -109,6 +109,7 @@ async function getData() {
   maxiProject.value = boardData.projectsMap.get(taskInfo.idProject).name
   maxiBreadcrumb.value = [...parentTasks, taskInfo].map((t) => ({
     key: t.key,
+    label: t.title,
     icon: `img:${t.taskType}.png`,
   }))
   console.log(taskInfo)
@@ -257,14 +258,11 @@ provide('boardActions', {
             <q-breadcrumbs-el
               v-for="crumb in maxiBreadcrumb"
               :key="crumb.key"
-              :label="crumb.key"
+              :label="crumb.key + ' | ' + crumb.label"
               :icon="crumb.icon"
             />
           </q-breadcrumbs>
-          <div style="margin-top: 12px">
-            {{ maximizedTaskRef.title }}
-            {{ maximizedTaskRef.idTask && !maximizedTaskRef.idTask ? maximizedTaskRef.epic : '' }}
-          </div>
+          <br>
         </h3>
       </template>
       <template v-slot:actions>

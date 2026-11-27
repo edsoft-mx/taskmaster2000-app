@@ -558,7 +558,7 @@ import TmTaskDescription from 'components/tmTaskDescription.vue'
 const router = useRouter()
 //const store = useSessionStore()
 //const uiStore = useUISessionStore()
-import { buildTaskMap } from 'src/commonObjects'
+//import { buildTaskMap } from 'src/commonObjects'
 import TMTimeLine from 'components/tmTimeline.vue'
 defineOptions({
   name: 'MainLayout',
@@ -824,8 +824,8 @@ async function readTaskQueue(board) {
     taskQueue.value = boardQueue
     return
   }
-  let boardTasks = await window.electronAPI.getFromGlobalCache(`board-${board}`, 'tasks')
-  let boardTaskMap = buildTaskMap(boardTasks, null)
+  let boardTaskMap = await window.electronAPI.getFromGlobalCache(`board-${board}`, 'tasks')
+  // let boardTaskMap = buildTaskMap(boardTasks, null)
   // console.log(boardTaskMap)
   for (let element of queue.queue) {
     if (!boardTaskMap.has(element)) {
@@ -957,8 +957,11 @@ async function dropTaskonQueue(event) {
   let data = JSON.parse(event.dataTransfer.getData('text/tm2000task'))
   console.log('Dropped on queue')
   console.log(data)
-  let boardTasks = await window.electronAPI.getFromGlobalCache(`board-${currentBoard.value}`, 'tasks')
-  let boardTaskMap = buildTaskMap(boardTasks, null)
+  let boardTaskMap = await window.electronAPI.getFromGlobalCache(
+    `board-${currentBoard.value}`,
+    'tasks',
+  )
+  //let boardTaskMap = buildTaskMap(boardTasks, null)
   let theTask = boardTaskMap.get(data.id)
   console.log(theTask)
   let element = taskQueue.value.find((task) => task.idTask === theTask.idTask)

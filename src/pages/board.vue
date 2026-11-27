@@ -23,7 +23,7 @@ import {
   BoardState,
   BoardProject,
   //  BoardEpic,
-//  BoardTask,
+  //  BoardTask,
   resetData,
   buildTaskMap,
   //allTaskMap,
@@ -215,18 +215,16 @@ async function getData() {
   let boardTasksAPI = await apiCallBoardTasks
   // console.log('API result')
   // console.log(boardTasksAPI)
-  await window.electronAPI.storeOnGlobalCache(
-    `board-${props.idBoard}`,
-    'tasks',
-    boardTasksAPI.tasks,
-  )
-  boardData.taskMap = buildTaskMap(boardTasksAPI.tasks, null)
-  boardTasks.rootTasks = boardTasksAPI.tasks
+
+  //boardData.taskMap = buildTaskMap(boardTasksAPI.tasks, null)
   // console.log('boardTasks:')
   // console.log(boardTasks.rootTasks)
 
   allBoardTaskMap.clear()
   allBoardTaskMap = buildTaskMap(boardTasksAPI.tasks, null)
+  await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasks', allBoardTaskMap)
+  boardTasks.rootTasks = boardTasksAPI.tasks
+
   // this was filled on the loop below, now its empty
   let activityMap = new Map()
   for (let task of boardTasksAPI.tasks) setTaskData(task, activityMap)
@@ -500,6 +498,7 @@ async function insertTask(idTask) {
       pointer.hasSubTasks = true
     }
     allBoardTaskMap.set(idTask, currentValues)
+    await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasks', allBoardTaskMap)
     daysWithActivity.value = activityMap
   } finally {
     tasksInFlight.delete(idTask)
@@ -590,6 +589,7 @@ async function updateTask(idTask) {
       pointer.subTasks[indexes[indexes.length - 1]] = currentValues
     }
     allBoardTaskMap.set(idTask, currentValues)
+    await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasks', allBoardTaskMap)
   } finally {
     tasksInFlight.delete(idTask)
   }
@@ -668,6 +668,7 @@ async function removeTask(idTask) {
   // let parentHierarchy = hparts.slice(0, hparts.length - 1).join('.')
   let indexes = getPathForTask(1, task.hierarchy, boardTasks.rootTasks)
   allBoardTaskMap.delete(idTask)
+  await window.electronAPI.storeOnGlobalCache(`board-${props.idBoard}`, 'tasks', allBoardTaskMap)
   if (indexes.length === 0) {
     return
   }
